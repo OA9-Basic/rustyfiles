@@ -2962,6 +2962,8 @@ pub const EN: &[(&str, &str)] = &[
     ("HyperIsland boyutu", "HyperIsland size"),
     ("HyperIsland nerede", "Where HyperIsland appears"),
     ("Kapsülün nerede açılacağını gösterir: Dock'un üstünde (varsayılan) ya da ekranın bir kenarında, o kenar boyunca ortalanmış.", "Shows where the capsule appears: above the Dock (the default), or on an edge of the screen, centred along it."),
+    ("HyperIsland ne kadar kalsın", "How long HyperIsland stays"),
+    ("Kapsülün her uyarının kendi süresinin kaç katı kadar kalacağını ayarlar: ses ve parlaklık gibi kısa uyarılar yine daha kısa, diğerleri daha uzun kalır.", "Sets how long the capsule stays, as a share of each alert's own time: short ones such as the volume and the brightness stay shorter, the others longer."),
     ("Dock'un üstünde", "Above the Dock"),
     ("Kapsülün ve yazılarının boyutunu ayarlar. Dock'un kendi boyutundan bağımsızdır.", "Sets the size of the capsule and its words. It is independent of the Dock's own size."),
     ("Küçük", "Small"),

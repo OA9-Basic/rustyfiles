@@ -373,6 +373,8 @@ pub struct Keys {
     pub hyperisland_size: u8,
     /// Where HyperIsland stands: changed, the running dock reads the file at once and shows it there (the row's preview).
     pub hyperisland_place: u8,
+    /// How long HyperIsland stays (the settings row's step): the running dock reads the file and shows it at once.
+    pub hyperisland_stay: u8,
     pub app_menu: bool,
     /// The rows hidden from that menu.
     pub app_menu_hidden: Vec<String>,
@@ -590,6 +592,7 @@ impl Keys {
             hyperisland: s.dock_hyperisland,
             hyperisland_size: s.dock_hyperisland_size.min(3),
             hyperisland_place: s.dock_hyperisland_place.min(4),
+            hyperisland_stay: s.dock_hyperisland_stay.min(6),
             app_menu: s.dock_app_menu,
             app_menu_hidden: s.dock_app_menu_hidden.clone(),
             menu_hidden: s.dock_menu_hidden.clone(),

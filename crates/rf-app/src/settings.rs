@@ -31,6 +31,7 @@ impl SettingsExt for Settings {
         rf_win::dock::layout::set_edge_gap(self.dock_edge_gap as f32);
         rf_win::dock::layout::set_icon_gap(self.dock_icon_gap as f32);
         rf_win::dock::hyperisland::set_zoom(rf_win::dock::hyperisland::size_zoom(self.dock_hyperisland_size));
+        rf_win::dock::hyperisland::set_stay(rf_win::dock::hyperisland::stay_share(self.dock_hyperisland_stay));
         rf_win::dock::preview::set_size(self.dock_preview_size.max(1) as f32 / 100.0);
         rf_win::dock::fullscreen::set_ignored_apps(&self.dock_fullscreen_ignored_apps);
         sync_name_index(self.name_index, &self.index_excluded, &self.index_let_in, self.index_hard_drives, &self.index_drives, &self.index_clouds);
@@ -496,6 +497,21 @@ pub fn update_live(cx: &mut App, f: impl FnOnce(&mut Settings)) {
                     crate::dock::control::sync_process(snapshot);
                 });
             });
+        }
+    })
+    .detach();
+}
+
+/// Saves what this process holds on top of the file, once the changes have settled: for a control that writes the value in memory
+/// only (a slider that must not run every side effect at each step), so a drag writes the file once and a single key step is not
+/// lost on the way.
+pub fn persist_later(cx: &mut App) {
+    static SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let mine = SERIAL.fetch_add(1, Ordering::Relaxed) + 1;
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(std::time::Duration::from_millis(600)).await;
+        if SERIAL.load(Ordering::Relaxed) == mine {
+            cx.update(|cx| update(cx, |_| {}));
         }
     })
     .detach();
@@ -1708,6 +1724,13 @@ mod dock_tests {
         let placed = Settings { dock_hyperisland_place: 3, ..Default::default() };
         assert_eq!(Settings::parse_lenient(&toml::to_string_pretty(&placed).unwrap()).unwrap().dock_hyperisland_place, 3, "the chosen place survives a save and a load");
         assert_eq!(Settings::parse_lenient("dock_hyperisland_place = \"top\"\n").unwrap().dock_hyperisland_place, 0, "a wrong value falls back to above the Dock");
+
+        // (the stay: 100% is the middle step, 2)
+        assert_eq!(Settings::default().dock_hyperisland_stay, 2, "the shipped time");
+        assert_eq!(Settings::parse_lenient("theme = \"dark\"\n").unwrap().dock_hyperisland_stay, 2, "a file from before it: the shipped time");
+        let staying = Settings { dock_hyperisland_stay: 5, ..Default::default() };
+        assert_eq!(Settings::parse_lenient(&toml::to_string_pretty(&staying).unwrap()).unwrap().dock_hyperisland_stay, 5, "the chosen time survives a save and a load");
+        assert_eq!(Settings::parse_lenient("dock_hyperisland_stay = \"long\"\n").unwrap().dock_hyperisland_stay, 2, "a wrong value falls back to the shipped time");
     }
 
     #[test]

@@ -103,6 +103,8 @@ pub(crate) enum Control {
     /// HyperIsland's own size slider (`dock_hyperisland_size`, 0 to 3): while it moves, the capsule comes up at that size, so the
     /// shape is seen before the slider is let go.
     HyperSize(fn(&Settings) -> u8, #[cfg_attr(not(test), allow(dead_code))] fn(&mut Settings, u8)),
+    /// How long HyperIsland stays: a slider over the seven steps of `stay_share` (50% to 200%), the shipped 100% in the middle.
+    HyperStay(fn(&Settings) -> u8, #[cfg_attr(not(test), allow(dead_code))] fn(&mut Settings, u8)),
     /// Optional opacity override (`None` keeps shipped defaults: 100% opaque in solid mode, default HyperGlass tint in glass mode).
     Opacity(fn(&Settings) -> Option<u8>, #[cfg_attr(not(test), allow(dead_code))] fn(&mut Settings, Option<u8>)),
     Magnify(fn(&Settings) -> DockMagnify, fn(&mut Settings, DockMagnify)),
@@ -979,6 +981,16 @@ fn apps_rows() -> Vec<Entry> {
             Control::Pick(|s| s.dock_hyperisland_place, |s, v| s.dock_hyperisland_place = v, hyperisland_place_choices),
         ),
         e(
+            "dock-hyperisland-stay",
+            "dock_hyperisland_stay",
+            Apps,
+            Needs::HyperIsland,
+            L::Timer,
+            t!("HyperIsland ne kadar kalsın"),
+            Some(t!("Kapsülün her uyarının kendi süresinin kaç katı kadar kalacağını ayarlar: ses ve parlaklık gibi kısa uyarılar yine daha kısa, diğerleri daha uzun kalır.")),
+            Control::HyperStay(|s| s.dock_hyperisland_stay, |s, v| s.dock_hyperisland_stay = v),
+        ),
+        e(
             "dock-hover-previews",
             "dock_hover_previews",
             Apps,
@@ -1845,7 +1857,7 @@ pub(crate) fn as_the_dock_is(s: &Settings) -> std::borrow::Cow<'_, Settings> {
 /// The page: the intro, then the sections. A control that needs the dock is drawn dimmed and inert, with a line that says why;
 /// it is never left out, so it is found by the search and the user sees where it is. `size_slider` is the size row's slider, built by
 /// the caller (it needs the app's focus handles); without one the row shows the value.
-pub(crate) fn page(p: &Palette, s: &Settings, size_slider: Option<AnyElement>, side_card: Option<AnyElement>, opacity_slider: Option<AnyElement>, hyper_slider: Option<AnyElement>) -> Vec<AnyElement> {
+pub(crate) fn page(p: &Palette, s: &Settings, size_slider: Option<AnyElement>, side_card: Option<AnyElement>, opacity_slider: Option<AnyElement>, hyper_slider: Option<AnyElement>, hyper_stay_slider: Option<AnyElement>) -> Vec<AnyElement> {
     let shell_holds_dock = shell_holds_dock_on();
     let s = &*as_the_dock_is(s);
     let mut out: Vec<AnyElement> = vec![div().pb_1().text_sm().text_color(p.text_secondary).child(intro()).into_any_element()];
@@ -1853,6 +1865,7 @@ pub(crate) fn page(p: &Palette, s: &Settings, size_slider: Option<AnyElement>, s
     let mut side_card = side_card;
     let mut opacity_slider = opacity_slider;
     let mut hyper_slider = hyper_slider;
+    let mut hyper_stay_slider = hyper_stay_slider;
     // (the file as a table once for the page: every row's Modified bar compares its field with the default)
     let changes = Changes::of(s);
     // (the HyperTask add-on's row is drawn on its own page, `rows_of`)
@@ -1881,6 +1894,8 @@ pub(crate) fn page(p: &Palette, s: &Settings, size_slider: Option<AnyElement>, s
                 opacity_slider.take()
             } else if matches!(e.control, Control::HyperSize(..)) {
                 hyper_slider.take()
+            } else if matches!(e.control, Control::HyperStay(..)) {
+                hyper_stay_slider.take()
             } else {
                 None
             };
@@ -1980,7 +1995,7 @@ fn row(p: &Palette, s: &Settings, e: &Entry, slider: Option<AnyElement>, shell_h
         }
         _ => both_on_line(e, s).or_else(|| e.desc.map(str::to_string)),
     };
-    let is_slider = matches!(e.control, Control::Size(..) | Control::Opacity(..) | Control::HyperSize(..));
+    let is_slider = matches!(e.control, Control::Size(..) | Control::Opacity(..) | Control::HyperSize(..) | Control::HyperStay(..));
     // (choices drawn as cards under the row's words instead of a list at its right, design 4.7; only the body differs: the row's tail
     // below, the line that says the Dock is off with its Turn on above all, stays the same for these rows, design 4.5)
     let body = if let (Some(preview), Control::Pick(get, set, choices)) = (card_preview(e), e.control) {
@@ -2122,6 +2137,7 @@ fn value_words(e: &Entry, s: &Settings) -> Option<String> {
         Control::Size(get, _) => Some(get(s).percent_text()),
         Control::Opacity(get, _) => Some(crate::i18n::pct(f32::from(displayed_opacity_of(s, get(s))))),
         Control::HyperSize(get, _) => Some(crate::i18n::pct(f32::from(hyperisland_size_percent(get(s).min(3))))),
+        Control::HyperStay(get, _) => Some(crate::i18n::pct(f32::from(hyperisland_stay_percent(get(s))))),
         Control::Magnify(get, _) => label_of(magnify_choices(), get(s)),
         Control::MaximizedBackdrop(get, _) => label_of(maximized_backdrop_choices(), get(s)),
         Control::Pick(get, _, choices) => label_of(choices(), get(s)),
@@ -2160,6 +2176,7 @@ fn reset_entry(e: &Entry, s: &mut Settings) {
         Control::Size(get, set) => set(s, get(&d)),
         Control::Opacity(get, set) => set(s, get(&d)),
         Control::HyperSize(get, set) => set(s, get(&d)),
+        Control::HyperStay(get, set) => set(s, get(&d)),
         Control::Magnify(get, set) => set(s, get(&d)),
         Control::MaximizedBackdrop(get, _) => s.set_dock_maximized_backdrop(get(&d)),
         Control::Pick(get, set, _) => set(s, get(&d)),
@@ -2487,6 +2504,49 @@ fn send_hyper(cx: &App, released: bool) {
     crate::dock::control::send_hyper(s.dock_hyperisland_size.min(3), s.dock_hyperisland_place.min(4), released);
 }
 
+/// The stay step as the slider shows it: 50% to 200% of each alert's own time.
+fn hyperisland_stay_percent(step: u8) -> u8 {
+    (rf_win::dock::hyperisland::stay_share(step) * 100.0).round() as u8
+}
+
+/// The slider of how long HyperIsland stays: seven steps from half the shipped time to twice it. A step only changes the value in
+/// this process; letting the slider go saves it and the Dock reads it, so a drag does not write the file at every step.
+pub(crate) fn hyperisland_stay_slider(p: &Palette, s: &Settings, cx: &mut App) -> AnyElement {
+    /// Slider ID (0..=4 are HyperGlass, 5 is `dock_size`, 6 is `dock_side_size`, 7 the opacity, 8 HyperIsland's size).
+    const HYPER_STAY_SLIDER_ID: usize = 9;
+    let val = s.dock_hyperisland_stay.min(6);
+    let spec = SliderSpec {
+        id: HYPER_STAY_SLIDER_ID,
+        max: 6,
+        big: 2,
+        get: std::rc::Rc::new(|cx| cx.global::<Settings>().dock_hyperisland_stay.min(6)),
+        apply: std::rc::Rc::new(|v: u8, cx: &mut App| {
+            let v = v.min(6);
+            if cx.global::<Settings>().dock_hyperisland_stay != v {
+                cx.update_global::<Settings, _>(|s, _| s.dock_hyperisland_stay = v);
+                cx.refresh_windows();
+                settings::persist_later(cx);
+            }
+        }),
+        release: Some(std::rc::Rc::new(|cx: &mut App| {
+            let v = cx.global::<Settings>().dock_hyperisland_stay.min(6);
+            settings::update(cx, |s| s.dock_hyperisland_stay = v);
+        })),
+    };
+    let slider = slider_with_default(spec, None, p, val, hg_focus(cx, HYPER_STAY_SLIDER_ID), slider_dragged(cx, HYPER_STAY_SLIDER_ID));
+    h_flex()
+        .gap_3()
+        .items_center()
+        .child(slider)
+        .child(div().w(px(44.)).flex_shrink_0().text_right().text_sm().text_color(p.text_secondary).child(crate::i18n::pct(f32::from(hyperisland_stay_percent(val)))))
+        .child(button("dock-hyperisland-stay-reset", p, t!("Sıfırla"), |_, cx| {
+            if cx.global::<Settings>().dock_hyperisland_stay != 2 {
+                settings::update(cx, |s| s.dock_hyperisland_stay = 2);
+            }
+        }))
+        .into_any_element()
+}
+
 /// HyperIsland's own size (`dock_hyperisland_size`) as the slider shows it: the share of the designed size the step draws.
 fn hyperisland_size_percent(step: u8) -> u8 {
     (rf_win::dock::hyperisland::size_zoom(step) * 100.0).round() as u8
@@ -2506,13 +2566,19 @@ pub(crate) fn hyperisland_size_slider(p: &Palette, s: &Settings, cx: &mut App) -
         apply: std::rc::Rc::new(|v: u8, cx: &mut App| {
             let v = v.min(3);
             if cx.global::<Settings>().dock_hyperisland_size != v {
-                settings::update(cx, |s| s.dock_hyperisland_size = v);
-                // (the value goes to the Dock itself as well: the file is written when the steps settle, and the capsule would
-                // otherwise jump only then, after the drag)
+                // (in this process only: the step goes to the Dock on its pipe at once, and the file is written once on release,
+                // not at every step of the drag)
+                cx.update_global::<Settings, _>(|s, _| s.dock_hyperisland_size = v);
+                cx.refresh_windows();
+                settings::persist_later(cx);
                 send_hyper(cx, false);
             }
         }),
-        release: Some(std::rc::Rc::new(|cx: &mut App| send_hyper(cx, true))),
+        release: Some(std::rc::Rc::new(|cx: &mut App| {
+            let v = cx.global::<Settings>().dock_hyperisland_size.min(3);
+            settings::update(cx, |s| s.dock_hyperisland_size = v);
+            send_hyper(cx, true);
+        })),
     };
     let slider = slider_with_default(spec, None, p, val, hg_focus(cx, HYPER_SIZE_SLIDER_ID), slider_dragged(cx, HYPER_SIZE_SLIDER_ID));
     h_flex()
@@ -2595,7 +2661,7 @@ fn live_control(p: &Palette, s: &Settings, e: &Entry) -> AnyElement {
             sw(e.id, p, get(s), set)
         }
         // (the slider is built by the caller and handed to `page`; with none the row shows the value)
-        Control::Size(..) | Control::Opacity(..) | Control::HyperSize(..) => inert_control(p, s, e),
+        Control::Size(..) | Control::Opacity(..) | Control::HyperSize(..) | Control::HyperStay(..) => inert_control(p, s, e),
         Control::Magnify(get, set) => dropdown(e.id, p, get(s), magnify_choices(), set),
         Control::MaximizedBackdrop(get, _) => {
             let always = s.dock_backdrop_always;
@@ -2795,7 +2861,7 @@ pub(crate) fn mirror(p: &Palette, s: &Settings, field: &str) -> Option<(AnyEleme
     let e = entries().into_iter().find(|e| e.field == field)?;
     let state = row_state(&e, s, shell_holds_dock_on());
     // (a slider needs the widget its page builds: the value stands in for it)
-    let control = if state == RowState::Inert || matches!(e.control, Control::Size(..) | Control::Opacity(..) | Control::HyperSize(..)) { inert_control(p, s, &e) } else { live_control(p, s, &e) };
+    let control = if state == RowState::Inert || matches!(e.control, Control::Size(..) | Control::Opacity(..) | Control::HyperSize(..) | Control::HyperStay(..)) { inert_control(p, s, &e) } else { live_control(p, s, &e) };
     Some((dimmed(div().child(control), state).into_any_element(), value_words(&e, s)))
 }
 
@@ -2815,6 +2881,7 @@ fn inert_control(p: &Palette, s: &Settings, e: &Entry) -> AnyElement {
         Control::Size(get, _) => label(get(s).percent_text()),
         Control::Opacity(get, _) => label(crate::i18n::pct(f32::from(displayed_opacity_of(s, get(s))))),
         Control::HyperSize(get, _) => label(crate::i18n::pct(f32::from(hyperisland_size_percent(get(s).min(3))))),
+        Control::HyperStay(get, _) => label(crate::i18n::pct(f32::from(hyperisland_stay_percent(get(s))))),
         Control::Magnify(get, _) => label(magnify_choices().into_iter().find(|(v, _)| *v == get(s)).map(|(_, l)| l).unwrap_or_default()),
         Control::MaximizedBackdrop(get, _) => label(maximized_backdrop_choices().into_iter().find(|(v, _)| *v == get(s)).map(|(_, l)| l).unwrap_or_default()),
         Control::Pick(get, _, choices) => label(choices().into_iter().find(|(v, _)| *v == get(s)).map(|(_, l)| l).unwrap_or_else(|| get(s).to_string())),
@@ -3084,7 +3151,7 @@ mod tests {
         assert_eq!(ids(Section::Look), ["dock_backdrop_always", "dock_maximized_backdrop", "dock_bar_app_theme", "dock_window_titles", "dock_window_title_size", "dock_backdrop_hide_maximized", "dock_corner_radius", "dock_panel_radius", "dock_search_radius", "dock_icon_gap", "dock_labels", "dock_text_color", "dock_windows_font", "dock_active_accent", "dock_magnify", "dock_lively", "dock_animation_speed", "dock_start_grow", "dock_lock_icons", "dock_thin_when_maximized", "dock_keep_thin_on_hover", "dock_thin_when_idle", "dock_compact_when_thin", "dock_middle_low"]);
         assert_eq!(ids(Section::Glass), ["dock_opaque", "dock_opacity", "dock_adaptive_tone", "dock_icon_shadow", "dock_performance"]);
         assert_eq!(ids(Section::Start), ["dock_apps_left", "dock_left_centre_space", "dock_left_width", "dock_own_start", "dock_start_icon", "dock_start_logo_round", "dock_start_app_overview", "dock_start_recommended", "dock_start_size", "dock_power_skip_confirmation", "shell_win_key", "dock_win_search", "dock_leave_digits", "dock_search", "dock_search_hypersearch", "dock_search_history", "dock_search_home", "dock_weather_city", "dock_weather_colors"]);
-        assert_eq!(ids(Section::Apps), ["dock_hyperisland", "dock_hyperisland_lock_keys", "dock_hyperisland_hide_music_fullscreen", "dock_hyperisland_size", "dock_hyperisland_place", "dock_hover_previews", "dock_preview_size", "dock_preview_open_ms", "dock_preview_switch_ms", "dock_preview_close_ms", "dock_preview_near", "dock_preview_controls", "dock_preview_middle_close", "dock_middle_click_end_task", "dock_app_menu", "dock_middle_click_close", "dock_click_next_window", "dock_attention_bounce", "dock_ignore_attention", "dock_app_badges", "dock_pins_left", "dock_running_divider", "dock_all_desktops", "dock_recent_apps", "dock_hide_recycle_bin", "dock_hide_downloads", "dock_show_task_manager", "dock_task_manager_program", "dock_ignored_apps", "dock_scroll_volume", "dock_scroll_volume_step", "dock_scroll_volume_anywhere"]);
+        assert_eq!(ids(Section::Apps), ["dock_hyperisland", "dock_hyperisland_lock_keys", "dock_hyperisland_hide_music_fullscreen", "dock_hyperisland_size", "dock_hyperisland_place", "dock_hyperisland_stay", "dock_hover_previews", "dock_preview_size", "dock_preview_open_ms", "dock_preview_switch_ms", "dock_preview_close_ms", "dock_preview_near", "dock_preview_controls", "dock_preview_middle_close", "dock_middle_click_end_task", "dock_app_menu", "dock_middle_click_close", "dock_click_next_window", "dock_attention_bounce", "dock_ignore_attention", "dock_app_badges", "dock_pins_left", "dock_running_divider", "dock_all_desktops", "dock_recent_apps", "dock_hide_recycle_bin", "dock_hide_downloads", "dock_show_task_manager", "dock_task_manager_program", "dock_ignored_apps", "dock_scroll_volume", "dock_scroll_volume_step", "dock_scroll_volume_anywhere"]);
         assert_eq!(ids(Section::AltTab), ["shell_own_switcher", "dock_switcher_this_monitor", "dock_switcher_hover_selects", "dock_switcher_glass", "dock_switcher_leave_grave"]);
         assert_eq!(ids(Section::Keys), ["dock_leave_win_shift_s", "dock_leave_win_v"]);
         assert_eq!(ids(Section::HyperTask), ["dock_hypertask"]);
@@ -3233,6 +3300,7 @@ mod tests {
             Control::Size(get, set) => set(s, DockSizePref::at_position((get(s).position() + 1) % (rf_win::dock::size_live::POSITIONS + 1))),
             Control::Opacity(get, set) => set(s, Some(match get(s) { Some(v) => (v + 10) % 101, None => 70 })),
             Control::HyperSize(get, set) => set(s, (get(s) + 1) % 4),
+            Control::HyperStay(get, set) => set(s, (get(s) + 1) % 7),
             Control::Magnify(get, set) => set(s, magnify_choices().into_iter().map(|(v, _)| v).find(|v| *v != get(s)).unwrap()),
             Control::MaximizedBackdrop(get, set) => set(s, maximized_backdrop_choices().into_iter().map(|(v, _)| v).find(|v| *v != get(s)).unwrap()),
             Control::Pick(get, set, choices) => set(s, choices().into_iter().map(|(v, _)| v).find(|v| *v != get(s)).unwrap()),
@@ -3597,10 +3665,10 @@ mod tests {
         // + the Glass section's line under its heading)
         let extras = 2 + crate::dock::weather_card::cards(&p, &s).len() + 4 + 1;
         let ungrouped = 1 + sections + all.len() + extras;
-        assert_eq!(page(&p, &s, None, None, None, None).len(), ungrouped, "every entry is a row of its own: the style is no longer drawn inside the backdrop's card");
+        assert_eq!(page(&p, &s, None, None, None, None, None).len(), ungrouped, "every entry is a row of its own: the style is no longer drawn inside the backdrop's card");
         let off = Settings { dock_enabled: false, ..Default::default() };
         let off_extras = 2 + crate::dock::weather_card::cards(&p, &off).len() + 4 + 1;
-        assert_eq!(page(&p, &off, None, None, None, None).len(), 1 + sections + all.len() + off_extras);
+        assert_eq!(page(&p, &off, None, None, None, None, None).len(), 1 + sections + all.len() + off_extras);
     }
 
     /// The bar's look was lost by a look at the islands: Blurred, then "Three islands", then one bar again gave the merged glass.

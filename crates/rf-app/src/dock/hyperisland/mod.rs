@@ -108,6 +108,8 @@ static LAST_SIZE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new
 
 /// The place the last read settings had: a change to it shows the capsule there at once (the place row's preview).
 static LAST_PLACE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(u8::MAX);
+/// The stay step the last read settings had: a change to it shows the capsule for the new time (the stay row's preview).
+static LAST_STAY: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(u8::MAX);
 
 /// What the size and place rows last sent on the pipe while their file still lags behind (`u8::MAX`: nothing): the capsule follows
 /// these, so a drag is seen at once and a file that arrives meanwhile does not jump it back to the step before.
@@ -139,6 +141,7 @@ pub(crate) fn on_live(m: super::control::HyperMsg, cx: &mut App) {
 pub(crate) fn on_settings(cx: &mut App) {
     let size = cx.try_global::<crate::settings::Settings>().map_or(1, |s| s.dock_hyperisland_size.min(3));
     let place = cx.try_global::<crate::settings::Settings>().map_or(0, |s| s.dock_hyperisland_place.min(rules::PLACE_RIGHT));
+    let stay = cx.try_global::<crate::settings::Settings>().map_or(2, |s| s.dock_hyperisland_stay.min(6));
     // the file catches up with a row that was dragged: at the value it carries, the live step is done with
     let live_size = LIVE_SIZE.load(std::sync::atomic::Ordering::Relaxed);
     let live_place = LIVE_PLACE.load(std::sync::atomic::Ordering::Relaxed);
@@ -161,6 +164,7 @@ pub(crate) fn on_settings(cx: &mut App) {
     rules::set_zoom(rules::size_zoom(shown_size));
     let last = LAST_SIZE.swap(shown_size, std::sync::atomic::Ordering::Relaxed);
     let last_place = LAST_PLACE.swap(shown_place, std::sync::atomic::Ordering::Relaxed);
+    let last_stay = LAST_STAY.swap(stay, std::sync::atomic::Ordering::Relaxed);
     let want = cx.try_global::<crate::settings::Settings>().map_or(Mode::Off, |s| want_mode(s.dock_hyperisland, s.shell_volume_indicator, s.desktop_only, crate::shell::live::current()));
     sources::set_lock_keys(want == Mode::Full && cx.try_global::<crate::settings::Settings>().is_some_and(|s| s.dock_hyperisland_lock_keys));
     match (want, cx.try_global::<Hyper>().map(|h| h.mode)) {
@@ -173,9 +177,15 @@ pub(crate) fn on_settings(cx: &mut App) {
         }
         (mode, None) => start(mode, cx),
     }
-    // (the size and place rows' preview: the value moved and the Dock was already running; a drag in progress has its own)
-    if want != Mode::Off && cx.has_global::<Hyper>() && !dragging && preview_wanted(last, last_place, shown_size, shown_place) {
-        preview(shown_size, shown_place, cx);
+    // (the size, place and stay rows' preview: the value moved and the Dock was already running; a drag in progress has its own)
+    let moved = preview_wanted(last, last_place, shown_size, shown_place);
+    let stayed = last_stay != u8::MAX && last_stay != stay;
+    if want != Mode::Off && cx.has_global::<Hyper>() && !dragging && (moved || stayed) {
+        if moved {
+            preview(shown_size, shown_place, cx);
+        } else {
+            preview_stay(stay, cx);
+        }
     }
 }
 
@@ -194,6 +204,22 @@ fn preview(size: u8, place: u8, cx: &mut App) {
         app: "rustyfiles".into(),
         title: place_label(place),
         subtitle: Some(format!("{percent}%")),
+        icon: rf_win::dock::hyperisland::notice::Icon::Info,
+        open: None,
+        actions: Vec::new(),
+        ms: 2500,
+    };
+    apply(Event::Push(Activity::AddOn(notice)), cx);
+}
+
+/// Shows the capsule for the time the stay row just chose: its own words stay neutral, the length is what is being looked at.
+fn preview_stay(step: u8, cx: &mut App) {
+    let share = rules::stay_share(step);
+    let notice = Notice {
+        v: 1,
+        app: "rustyfiles".into(),
+        title: crate::t!("HyperIsland").to_string(),
+        subtitle: Some(format!("{:.1} s", 2.5 * share)),
         icon: rf_win::dock::hyperisland::notice::Icon::Info,
         open: None,
         actions: Vec::new(),
@@ -648,8 +674,8 @@ fn redraw(cx: &mut App) {
 
 // ---------------------------------------------------------------- the capsule's motion
 
-/// The capsule's rectangle on the spring (screen device px): the spring a grown panel's change of size moves on (`grow::RESIZE_MS`,
-/// `grow::RESIZE_BOUNCE`).
+/// The capsule's rectangle on the spring (screen device px): a shorter, softer spring than a grown panel's ([`HYPER_MS`],
+/// [`HYPER_BOUNCE`]).
 ///
 /// A new target in mid flight keeps the speed of the moment ([`Motion::keeping_speed`]): a dragged slider or a title that changes the
 /// width goes on from where it is at the speed it had, instead of stopping dead and easing in again at every step.
@@ -665,9 +691,14 @@ pub struct Motion {
     instant: bool,
 }
 
+/// The capsule's own spring, quicker than the panel growth it first borrowed: an alert is a glance, and it is seen sooner when it
+/// arrives on a shorter, softer spring (the Dock's own surfaces keep `grow::RESIZE_MS`).
+const HYPER_MS: f32 = 260.0;
+const HYPER_BOUNCE: f32 = 0.18;
+
 impl Motion {
     fn spring() -> rf_win::dock::spring::Spring {
-        rf_win::dock::spring::Spring::new(rf_win::dock::grow::RESIZE_MS, rf_win::dock::grow::RESIZE_BOUNCE)
+        rf_win::dock::spring::Spring::new(HYPER_MS, HYPER_BOUNCE)
     }
 
     fn edges(r: Rect) -> [i32; 4] {

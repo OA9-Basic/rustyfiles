@@ -109,14 +109,33 @@ impl Activity {
     }
 
     fn lifetime(&self) -> u64 {
-        match self {
+        let own = match self {
             Activity::AddOn(n) => n.ms,
             _ => duration_ms(self.kind()),
-        }
+        };
+        ((own as f32 * stay()).round() as u64).max(400)
     }
 }
 
-/// How long an activity of `kind` stays after it last changed, in ms.
+static STAY_BITS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3F80_0000); // 1.0
+
+/// How long every activity stays, as a share of its own time: Settings > Dock > HyperIsland's "How long it stays", 1.0 unless
+/// chosen. One setting scales every kind, so an alert that was shorter than another still is.
+pub fn stay() -> f32 {
+    f32::from_bits(STAY_BITS.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// Sets that share (0.4 to 2.5; the slider's steps are [`stay_share`]).
+pub fn set_stay(share: f32) {
+    STAY_BITS.store(if share.is_finite() { share.clamp(0.4, 2.5) } else { 1.0 }.to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The share of the slider's step (0..=6: 50%, 75%, 100%, 125%, 150%, 175%, 200%). Pure.
+pub fn stay_share(step: u8) -> f32 {
+    (50 + 25 * u32::from(step.min(6))) as f32 / 100.0
+}
+
+/// How long an activity of `kind` stays after it last changed, in ms, before [`stay`] scales it.
 pub fn duration_ms(kind: Kind) -> u64 {
     match kind {
         Kind::Volume | Kind::Brightness | Kind::LockKey => 1500,
@@ -659,6 +678,12 @@ mod tests {
         // without a place the old rule stands: above the Dock (or the anchor given)
         let anchor = Rect::new(100, 700, 500, 772);
         assert_eq!(placed(Form::Compact, Kind::Volume, 220.0, anchor, 1.0, PLACE_DOCK).bottom, anchor.bottom - gap);
+    }
+
+    /// The stay setting's steps: half the shipped time, the shipped one in the middle, twice it at the end.
+    #[test]
+    fn the_stay_setting_has_its_seven_steps() {
+        assert_eq!([0u8, 1, 2, 3, 4, 5, 6, 7].map(stay_share), [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.0]);
     }
 
     #[test]

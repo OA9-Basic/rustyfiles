@@ -2903,6 +2903,9 @@ pub struct Settings {
     /// Where HyperIsland appears: 0 above the Dock (default), 1 the top edge of the screen, 2 the bottom, 3 the left, 4 the right
     /// (`rf_win::dock::hyperisland::PLACE_*`). It is always centred along that edge and keeps the size it is set to.
     pub dock_hyperisland_place: u8,
+    /// How long HyperIsland stays on screen, as a step of the slider: 0 is 50%, 1 75%, 2 the shipped 100%, 3 125%, 4 150%,
+    /// 5 175%, 6 200% of each alert's own time (`rf_win::dock::hyperisland::stay_share`).
+    pub dock_hyperisland_stay: u8,
     /// Native thumbnail actions and Windows media controls in dock previews.
     #[serde(default)]
     pub dock_preview_controls: bool,
@@ -3839,6 +3842,7 @@ impl Default for Settings {
             dock_hyperisland_hide_music_fullscreen: false,
             dock_hyperisland_size: 1,
             dock_hyperisland_place: 0,
+            dock_hyperisland_stay: 2,
             dock_preview_controls: false,
             dock_preview_middle_close: false,
             dock_click_next_window: false,
